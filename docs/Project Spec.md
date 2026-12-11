@@ -1,8 +1,8 @@
 # Attendance Management App — Project Specification
 
-**Status:** Product and architecture specification (Validated / Locked)  
-**Product scope:** One class UX for MVP (multi-class-ready backend architecture)  
-**Clients:** Flutter Android app for the Class Representative (CR); Next.js web dashboard for students  
+**Status:** Product and architecture specification (Validated / Locked — Rev 2)  
+**Product scope:** Multi-class-capable (Teacher/Admin creates classes; up to 2 CRs per class)  
+**Clients:** Flutter Android app for Class Representatives (CRs); Next.js web app for Student lookup & Teacher/Admin overview  
 **Backend:** Supabase  
 **Web deployment:** Vercel  
 **Development environment:** Antigravity
@@ -28,28 +28,28 @@ Both clients use the same Supabase project and data model. Supabase is the sourc
 
 ### Included
 
-- One class UX for MVP, with hidden multi-class scalability (`class_id`-scoped schema, RLS, and queries from day one).
-- One CR role (`class_memberships` with `role = 'cr'`).
-- A roster that the CR can add to manually or import via CSV (`roll_number`, `full_name`) with validation preview.
-- One attendance session per class date.
+- Multi-class foundation: Teacher/Admin creates classes (`year`, `department`, `academic_start_date`, `timezone`) and seeds initial student rosters.
+- Teacher/Admin web overview (`/admin`): view active CRs per class, see which CR or Teacher name marked/edited attendance, edit attendance records if needed (with audit trail), and export attendance as a rows-and-columns PDF (students as rows, dates as columns).
+- CR self-service onboarding in Flutter: select Year & Department → create Supabase account (Full Name, Email, Password) → claim CR seat (**max 2 CRs per class, then class locks**) → enroll Fingerprint (or create a 4-digit app PIN if fingerprint is unavailable).
+- Subsequent CR app opens: unlock stored Supabase session via Fingerprint or 4-digit PIN.
+- A roster that the Teacher/Admin seeds and the CR can add to manually or import via CSV (`roll_number`, `full_name`) with validation preview.
+- Two attendance sessions per class date: **Morning** (`morning`) and **After Lunch** (`afternoon`).
 - Attendance statuses: `present`, `absent`, and `od` (fixed rule: `od` always counts as attended).
 - Editing attendance for past sessions.
 - A class setting for the academic start date (academic period is `[academic_start_date, today]`).
 - Student lookup by roll number, with no student account.
 - Student attendance history and percentage.
 - Daily PDF export/share from Android.
-- Supabase email/password authentication for the CR, paired with Android device biometrics/PIN/pattern (`local_auth`) to unlock the stored session.
 - Cloudflare Turnstile + IP rate limiting on the student lookup endpoint.
-- Row Level Security for authenticated CR operations.
-- An audit trail for attendance changes.
+- Row Level Security scoping Teacher/Admin and CR capabilities per class.
+- An audit trail for attendance changes attributed to the editor's name (CR or Teacher/Admin).
 
 ### Out of scope for the MVP
 
-- Multi-class UI (class creation, class switcher, cross-class admin, or student class-picker UI).
 - Student accounts or signup.
 - A native iOS app.
 - Offline attendance entry and background synchronization.
-- Multiple sessions or periods per day.
+- Per-hour / per-subject periods beyond the two daily slots (`morning`, `afternoon`).
 - Parent accounts, notifications, timetables, leave requests, or analytics beyond attendance.
 - Self-service roster editing by students.
 
@@ -114,10 +114,10 @@ Rules:
 
 ### Session rules
 
-- The MVP supports at most one session per class per calendar date.
-- A session has a `held` flag. A canceled or non-class day is marked not held and excluded from all percentages.
-- The CR can create or edit a session for a past date.
-- The CR can update a session’s date only if it does not conflict with an existing session for the class.
+- The MVP supports **two sessions per class per calendar date**: `morning` (Morning) and `afternoon` (After Lunch).
+- Each session has a `held` flag. A canceled slot (e.g., Afternoon not held) is marked `held = false` and excluded from all percentages.
+- The CR can create or edit a session for a past date and slot.
+- The CR can update a session’s date/slot only if it does not conflict with an existing `(class_id, session_date, session_slot)` session for the class.
 
 ## 6. System architecture
 
@@ -205,20 +205,21 @@ Use a unique constraint on `(class_id, user_id)`.
 
 ### `attendance_sessions`
 
-One class meeting on one date.
+One class meeting on one date and slot (`morning` or `afternoon`).
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | Primary key |
 | `class_id` | UUID | References `classes.id` |
 | `session_date` | Date | Date in the class timezone |
+| `session_slot` | Enum or constrained text | `morning` or `afternoon` (After Lunch) |
 | `held` | Boolean | False means excluded from percentages |
-| `created_by` | UUID | CR user who created the session |
-| `updated_by` | UUID | CR user who last edited the session |
+| `created_by` | UUID | CR or Teacher user who created the session |
+| `updated_by` | UUID | CR or Teacher user who last edited the session |
 | `created_at` | Timestamp | Creation time |
 | `updated_at` | Timestamp | Last update time |
 
-Use a unique constraint on `(class_id, session_date)`.
+Use a unique constraint on `(class_id, session_date, session_slot)`.
 
 ### `attendance_records`
 

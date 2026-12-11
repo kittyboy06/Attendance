@@ -1,1 +1,8 @@
+# Secrets & local environment
+.env
+.env.local
+.env.*.local
+web/.env*
+!web/.env.example
+!.env.example
 .agents/*
